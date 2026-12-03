@@ -3,6 +3,7 @@
 * Fixes an `NSInternalInconsistencyException` crash when the Flutter engine is destroyed
   while a WebKit delegate method is waiting for a reply from Dart, such as when a JavaScript
   dialog is showing as the app moves to the background.
+* Fixes a crash when WebKit delivers a JavaScript channel message after plugin teardown.
 
 ## 3.27.2
 
