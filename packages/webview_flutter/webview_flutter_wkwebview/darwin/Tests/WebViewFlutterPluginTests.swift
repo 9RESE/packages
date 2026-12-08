@@ -45,36 +45,50 @@ import Testing
       }
     }
 
-    @MainActor @Test func instanceManagerIsDeallocatedInSceneDidDisconnect() async throws {
+    // Carrington TASK-1836 (Crashlytics 7c7410c9ffd5e681082f939d989e7bf0): a
+    // scene disconnect leaves the process and its engine running, so a message
+    // the engine dispatched, or a reply still pending, is decoded afterwards by
+    // the codec the handlers captured. The codec holds the registrar `unowned`;
+    // freeing the registrar at the disconnect aborted that decode ("Attempted
+    // to read an unowned reference but object ... was already destroyed").
+    // The registrar and its instances now live until the engine detaches, as
+    // they did before the app adopted UIScene.
+    @MainActor @Test func registrarAndInstancesSurviveSceneDidDisconnect() throws {
+      let plugin = WebViewFlutterPlugin(binaryMessenger: TestBinaryMessenger())
+      plugin.proxyApiRegistrar!.setUp()
+
+      let view = UIView()
+      let identifier = plugin.proxyApiRegistrar!.instanceManager.addHostCreatedInstance(view)
+
+      let scene = UIApplication.shared.connectedScenes.first!
+
+      // Ensure method is from `FlutterSceneLifeCycleDelegate`.
+      (plugin as FlutterSceneLifeCycleDelegate).sceneDidDisconnect?(scene)
+
+      #expect(plugin.proxyApiRegistrar != nil)
+      let instance: UIView? = plugin.proxyApiRegistrar?.instanceManager.instance(
+        forIdentifier: identifier)
+      #expect(instance === view)
+    }
+
+    @MainActor @Test func codecDecodesAHeldReferenceAfterSceneDidDisconnect() throws {
       let plugin = WebViewFlutterPlugin(binaryMessenger: TestBinaryMessenger())
       plugin.proxyApiRegistrar!.setUp()
 
       let view = UIView()
       _ = plugin.proxyApiRegistrar!.instanceManager.addHostCreatedInstance(view)
 
-      // Attaches an associated object to the InstanceManager to listen for when it is deallocated.
-      var finalizer: TestFinalizer? = TestFinalizer()
+      // Only the codec is held here, as a dispatched message's handler holds
+      // it: the plugin keeps the only strong reference to the registrar.
+      let codec = plugin.proxyApiRegistrar!.codec
+      let message = codec.encode(view)
 
-      let key = malloc(1)!
-      defer {
-        free(key)
-      }
-      objc_setAssociatedObject(
-        plugin.proxyApiRegistrar!.instanceManager, key, finalizer, .OBJC_ASSOCIATION_RETAIN)
+      let scene = UIApplication.shared.connectedScenes.first!
+      (plugin as FlutterSceneLifeCycleDelegate).sceneDidDisconnect?(scene)
 
-      await confirmation("Wait for InstanceManager to be deallocated.") { confirm in
-        TestFinalizer.onDeinit = {
-          confirm()
-        }
-
-        let scene = UIApplication.shared.connectedScenes.first!
-
-        // Ensure method is from `FlutterSceneLifeCycleDelegate`.
-        (plugin as FlutterSceneLifeCycleDelegate).sceneDidDisconnect?(scene)
-        #expect(plugin.proxyApiRegistrar == nil)
-
-        finalizer = nil
-      }
+      // Before the fix this aborts in the codec's reader(with:).
+      let decoded = codec.decode(message) as AnyObject?
+      #expect(decoded === view)
     }
   #endif
 }
