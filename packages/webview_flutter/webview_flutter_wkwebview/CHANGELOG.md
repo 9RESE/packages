@@ -4,6 +4,8 @@
   while a WebKit delegate method is waiting for a reply from Dart, such as when a JavaScript
   dialog is showing as the app moves to the background.
 * Fixes a crash when WebKit delivers a JavaScript channel message after plugin teardown.
+* Keeps the proxy API registrar alive across a scene disconnect, so a message or reply decoded
+  after it no longer aborts on a freed unowned reference (Carrington fork, TASK-1836).
 
 ## 3.27.2
 
